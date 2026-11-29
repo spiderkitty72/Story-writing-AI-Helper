@@ -264,6 +264,11 @@ class Engine:
                 if problem is None:
                     current = revised
                     break
+                if "more than expected" in problem and agent.keep_long_answers:
+                    errors.append(f"{agent.name}: {problem}, so check that it did not continue the story "
+                                  f"past the passage. Reject any paragraphs you don't want.")
+                    current = revised
+                    break
                 if attempt == 0:
                     job.message = f"{where}: {agent.name} (retrying)"
                     if "instructions" in problem:
