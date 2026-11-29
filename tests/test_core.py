@@ -142,3 +142,20 @@ def test_story_so_far_keeps_latest_chapters():
     out = render_story_so_far(graph, chapters, 120, until="c")
     assert "B" * 50 in out and "C" * 50 not in out
     assert out.count("\n") <= 1
+
+
+def test_strip_instruction_echo():
+    from app.prompts import strip_instruction_echo
+    orig = "Hermione nodded at her mother.\n\nShe ate.\n"
+    ins = "She should great her mother instead of noding"
+    # pasted as its own paragraph, with a label, or as a trailing sentence
+    for answer in (orig.strip() + "\n\n" + ins + "\n",
+                   orig.strip() + "\n\nInstruction: " + ins + ".",
+                   "Hermione nodded at her mother.\n\nShe ate. " + ins + ".\n"):
+        out, found = strip_instruction_echo(answer, orig, ins)
+        assert found and out == orig, answer
+    # a real edit is left alone
+    good = "Hermione greeted her mother.\n\nShe ate.\n"
+    assert strip_instruction_echo(good, orig, ins) == (good, False)
+    # text that was already in the passage is never removed
+    assert strip_instruction_echo(orig, orig, "She ate.") == (orig, False)

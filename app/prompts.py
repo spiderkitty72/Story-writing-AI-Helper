@@ -36,6 +36,15 @@ RETRY_LONG = (
     "IMPORTANT: your previous answer was much longer than expected. Revise only the passage "
     "between the markers. Do not continue the story and do not repeat the surrounding text."
 )
+RETRY_INSTRUCTION = (
+    "IMPORTANT: your previous answer copied the instruction into the passage instead of "
+    "carrying it out. Do not add the instruction as text. Change the sentences of the passage "
+    "it is about, so the story itself now does what the instruction asks."
+)
+INSTRUCTION_RULE = (
+    "- Carry out the instruction by changing the passage's own sentences. "
+    "Never copy the instruction itself into the passage."
+)
 RETRY_PARAGRAPHS = (
     "IMPORTANT: your previous answer changed the number of paragraphs. Keep exactly the same "
     "paragraphs as the passage and only correct the text inside them."
@@ -98,6 +107,8 @@ def build_system(
 def build_prompt(task: str, instructions: str, text: str, *, mode: str = "edit", extra: str = "") -> str:
     task_text = task.replace("{instructions}", instructions.strip()).strip() or "Improve the text."
     rules = EDIT_RULES if mode == "edit" else REPORT_RULES
+    if mode == "edit" and instructions.strip():
+        rules += "\n" + INSTRUCTION_RULE
     sections = [
         f"TASK:\n{task_text}",
         f"PASSAGE:\n{TARGET_OPEN}\n{text.strip()}\n{TARGET_CLOSE}",
@@ -286,6 +297,54 @@ def clean_edit_output(answer: str, original: str, before: str = "", after: str =
     lead = original[: len(original) - len(original.lstrip())]
     trail = original[len(original.rstrip()):]
     return lead + core + trail
+
+
+def _norm(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9']+", text.lower()))
+
+
+_INSTRUCTION_LABEL_RE = re.compile(r"^\W*(author'?s )?(instructions?|task|note)\W*:\s*", re.I)
+
+
+def strip_instruction_echo(revised: str, original: str, instructions: str) -> tuple[str, bool]:
+    """Remove a copy of the author's instructions that a model pasted into the passage.
+
+    Small models sometimes answer "change X" by appending "change X" as a new
+    paragraph or sentence. Returns the cleaned text and whether a copy was found.
+    Text that is already in the original passage is never removed.
+    """
+    lines = [ln.strip() for ln in instructions.splitlines() if ln.strip()]
+    targets = {t for t in (_norm(ln) for ln in lines + [" ".join(lines)]) if len(t) >= 8}
+    if not targets:
+        return revised, False
+    orig_norm = _norm(original)
+    found = False
+
+    # whole lines / paragraphs that are just the instruction (maybe with a label)
+    kept = []
+    for line in revised.split("\n"):
+        n = _norm(_INSTRUCTION_LABEL_RE.sub("", line))
+        if n and n in targets and n not in orig_norm:
+            found = True
+            continue
+        kept.append(line)
+    out = "\n".join(kept)
+
+    # the instruction tacked on as a sentence inside a paragraph
+    for ln in lines:
+        if len(_norm(ln)) < 8 or _norm(ln) in orig_norm:
+            continue
+        pat = re.compile(r"[ \t]*" + r"\W*".join(re.escape(w) for w in re.findall(r"[A-Za-z0-9']+", ln))
+                         + r"[.!?]?", re.I)
+        out, k = pat.subn("", out)
+        found = found or k > 0
+
+    if not found:
+        return revised, False
+    out = re.sub(r"\n{3,}", "\n\n", out)
+    lead = original[: len(original) - len(original.lstrip())]
+    trail = original[len(original.rstrip()):]
+    return lead + out.strip() + trail, True
 
 
 def count_paragraphs(text: str) -> int:

@@ -359,3 +359,54 @@ def test_pwa_files(client):
 def test_static_files_are_revalidated(client):
     r = client.get("/static/app.js")
     assert r.status_code == 200 and r.headers["cache-control"] == "no-cache"
+
+
+PASSAGE = ("Hermione nodded at her mother, took a seat and began to dig into her breakfast. "
+           "She was starving from being on lockdown for so long and it didn't take long before "
+           "she had devoured everything that was on her plate.\n")
+INSTRUCTION = "She should great her mother instead of noding"
+
+
+class ParrotProvider(Provider):
+    """A small model that pastes the instruction under the passage, then obeys on retry."""
+
+    type_name = "parrot"
+    calls: list[str] = []
+    obey_on_retry = True
+
+    async def complete(self, system, prompt, *, model=None, temperature=None):
+        ParrotProvider.calls.append(prompt)
+        target = extract_target(prompt)
+        if "IMPORTANT" in prompt and ParrotProvider.obey_on_retry:
+            return target.replace("nodded at her mother", 'greeted her mother with a warm "Good morning"')
+        return target.strip() + "\n\n" + INSTRUCTION
+
+
+def _run_custom(client, obey):
+    PROVIDER_TYPES["parrot"] = ParrotProvider
+    ParrotProvider.calls = []
+    ParrotProvider.obey_on_retry = obey
+    main.state.config.providers = {"parrot": {"type": "parrot"}}
+    main.state.config.default_provider = "parrot"
+    book, ch = _chapter(client, PASSAGE)
+    job = wait(client, client.post(f"/api/books/{book}/run", json={
+        "chapter": ch, "agent": "custom", "instructions": INSTRUCTION}).json()["id"])
+    assert job["status"] == "done", job
+    return client.get(f"/api/books/{book}/reviews/{job['result']['review_id']}").json()
+
+
+def test_custom_instruction_is_applied_not_pasted(client):
+    review = _run_custom(client, obey=True)
+    first = ParrotProvider.calls[0]
+    assert "Author's instruction: " + INSTRUCTION in first
+    assert "never copy the instruction" in first.lower()
+    assert len(ParrotProvider.calls) == 2 and "copied the instruction" in ParrotProvider.calls[1]
+    text = "".join(s.get("text", s.get("new", "")) for c in review["chunks"] for s in c["segments"])
+    assert "greeted her mother" in text and INSTRUCTION not in text
+    assert not any(c["errors"] for c in review["chunks"])
+
+
+def test_pasted_instruction_never_lands_in_the_chapter(client):
+    review = _run_custom(client, obey=False)
+    assert review["changes"] == 0
+    assert any("copied your instructions" in e for c in review["chunks"] for e in c["errors"])

@@ -16,6 +16,7 @@ from app.diffing import apply_decisions, count_changes, diff_segments
 from app.prompts import (
     CHAT_SYSTEM,
     RETRY_EMPTY,
+    RETRY_INSTRUCTION,
     RETRY_LONG,
     RETRY_PARAGRAPHS,
     RETRY_SHORT,
@@ -25,6 +26,7 @@ from app.prompts import (
     build_write_prompt,
     clean_chat_output,
     clean_edit_output,
+    strip_instruction_echo,
     clean_write_output,
     count_paragraphs,
     join_insert,
@@ -252,21 +254,29 @@ class Engine:
                     notes += [{"agent": agent.name, "text": n} for n in parse_notes(answer)]
                     break
                 revised = clean_edit_output(answer, current, before, after)
-                problem = check_answer(current, revised, agent, provider.truncated)
+                revised, echoed = strip_instruction_echo(revised, current, instructions)
+                if echoed and revised.strip() == current.strip():
+                    problem = "the model copied your instructions into the text instead of carrying them out"
+                else:
+                    problem = check_answer(current, revised, agent, provider.truncated)
                 if problem is None:
                     current = revised
                     break
                 if attempt == 0:
                     job.message = f"{where}: {agent.name} (retrying)"
-                    if "paragraphs" in problem:
+                    if "instructions" in problem:
+                        extra = RETRY_INSTRUCTION
+                    elif "paragraphs" in problem:
                         extra = RETRY_PARAGRAPHS
                     elif "more than expected" in problem:
                         extra = RETRY_LONG
                     else:
                         extra = RETRY_SHORT
                 else:
-                    errors.append(f"{agent.name}: kept the original text for this part because {problem}. "
-                                  f"Try a smaller chunk size or a larger model.")
+                    tip = ("Try selecting just the sentences to change, wording the instruction as a "
+                           "command (\"Change the nod to a greeting\"), or a larger model."
+                           if "instructions" in problem else "Try a smaller chunk size or a larger model.")
+                    errors.append(f"{agent.name}: kept the original text for this part because {problem}. {tip}")
             job.progress += 1
         return current, notes, errors
 
