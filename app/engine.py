@@ -50,7 +50,8 @@ def check_answer(original: str, revised: str, agent, truncated: bool) -> str | N
     ratio = len(revised.strip()) / n
     if n >= 80 and ratio < lo:
         return f"the answer was only {ratio:.0%} as long as the original, so text was left out"
-    if n >= 80 and ratio > hi:
+    words_added = len(revised.split()) - len(original.split())
+    if n >= 80 and ratio > hi and words_added > (getattr(agent, "max_added_words", None) or 0):
         return f"the answer was {ratio:.0%} as long as the original, more than expected"
     if agent.keep_paragraphs and count_paragraphs(original) != count_paragraphs(revised):
         return (f"the answer had {count_paragraphs(revised)} paragraphs instead of "
@@ -240,7 +241,8 @@ class Engine:
             model = req.model or step.model or agent.model
             extra = ""
             for attempt in range(2):
-                prompt = build_prompt(agent.task, instructions, current, mode=agent.mode, extra=extra)
+                prompt = build_prompt(agent.task, instructions, current, mode=agent.mode, extra=extra,
+                                      max_added_words=agent.max_added_words)
                 try:
                     answer = await provider.complete(system, prompt, model=model, temperature=temperature)
                     ctx["errors_in_a_row"] = 0
@@ -275,7 +277,10 @@ class Engine:
                 else:
                     tip = ("Try selecting just the sentences to change, wording the instruction as a "
                            "command (\"Change the nod to a greeting\"), or a larger model."
-                           if "instructions" in problem else "Try a smaller chunk size or a larger model.")
+                           if "instructions" in problem else
+                           "The model may have continued the story past the passage. Try running it again, "
+                           "or select a longer passage." if "more than expected" in problem else
+                           "Try a smaller chunk size or a larger model.")
                     errors.append(f"{agent.name}: kept the original text for this part because {problem}. {tip}")
             job.progress += 1
         return current, notes, errors

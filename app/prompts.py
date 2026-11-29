@@ -104,11 +104,15 @@ def build_system(
     return "\n\n".join(p for p in parts if p)
 
 
-def build_prompt(task: str, instructions: str, text: str, *, mode: str = "edit", extra: str = "") -> str:
+def build_prompt(task: str, instructions: str, text: str, *, mode: str = "edit", extra: str = "",
+                 max_added_words: int | None = None) -> str:
     task_text = task.replace("{instructions}", instructions.strip()).strip() or "Improve the text."
     rules = EDIT_RULES if mode == "edit" else REPORT_RULES
     if mode == "edit" and instructions.strip():
         rules += "\n" + INSTRUCTION_RULE
+    if mode == "edit" and max_added_words:
+        rules += (f"\n- Add at most about {max_added_words} words in total, all of them inside the "
+                  "passage. Do not continue the story past its last sentence.")
     sections = [
         f"TASK:\n{task_text}",
         f"PASSAGE:\n{TARGET_OPEN}\n{text.strip()}\n{TARGET_CLOSE}",
