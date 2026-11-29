@@ -410,3 +410,39 @@ def test_pasted_instruction_never_lands_in_the_chapter(client):
     review = _run_custom(client, obey=False)
     assert review["changes"] == 0
     assert any("copied your instructions" in e for c in review["chunks"] for e in c["errors"])
+
+
+SHORT = ('Mrs. Granger got up from her seat to answer the door and after a moment returned to the '
+         'kitchen looking concerned. "Hermione," she said as she set the dishes in the sink. '
+         '"Someone is at the front door."\n')
+
+
+class ExpanderProvider(Provider):
+    """Expands a short passage to about eight times its length."""
+
+    type_name = "expander"
+    prompts: list[str] = []
+
+    async def complete(self, system, prompt, *, model=None, temperature=None):
+        ExpanderProvider.prompts.append(prompt)
+        target = extract_target(prompt).strip()
+        return " ".join([target] * 8)
+
+
+def test_expand_may_grow_a_short_passage_a_lot(client):
+    PROVIDER_TYPES["expander"] = ExpanderProvider
+    ExpanderProvider.prompts = []
+    main.state.config.providers = {"expander": {"type": "expander"}}
+    main.state.config.default_provider = "expander"
+    book, ch = _chapter(client, SHORT)
+    job = wait(client, client.post(f"/api/books/{book}/run", json={"chapter": ch, "agent": "expand"}).json()["id"])
+    review = client.get(f"/api/books/{book}/reviews/{job['result']['review_id']}").json()
+    assert review["changes"] >= 1
+    assert not any(c["errors"] for c in review["chunks"])
+    assert len(ExpanderProvider.prompts) == 1 and "at most about 300 words" in ExpanderProvider.prompts[0]
+
+    # agents without max_added_words still reject runaway answers
+    job = wait(client, client.post(f"/api/books/{book}/run", json={"chapter": ch, "agent": "rewrite"}).json()["id"])
+    review = client.get(f"/api/books/{book}/reviews/{job['result']['review_id']}").json()
+    assert review["changes"] == 0
+    assert any("continued the story" in e for c in review["chunks"] for e in c["errors"])

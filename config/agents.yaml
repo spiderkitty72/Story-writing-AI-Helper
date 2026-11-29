@@ -16,6 +16,8 @@
 #                    Answers outside the range are retried once, then the original
 #                    text is kept and a warning is shown in the review.
 #   keep_paragraphs: true = the answer must keep the same number of paragraphs.
+#   max_added_words: lets short passages grow by up to this many words even when
+#                    that is more than length_ratio allows (useful for expand).
 #   words:           "write" agents only: about how many words to write.
 #
 # Tips for small local models: keep tasks short and direct, say exactly what to
@@ -99,6 +101,7 @@ agents:
     temperature: 0.7
     chunk_tokens: 350
     length_ratio: [0.95, 3.5]
+    max_added_words: 300
     system: |
       You are a skilled fiction co-writer. You enrich prose with sensory detail,
       emotion and pacing while staying faithful to the established characters,

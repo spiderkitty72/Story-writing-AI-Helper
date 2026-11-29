@@ -55,6 +55,9 @@ class Agent:
     length_ratio: list[float] | None = None
     # Require the answer to have the same number of paragraphs (proofreading).
     keep_paragraphs: bool = False
+    # Edit agents that add text (expand): short passages may grow by up to this
+    # many words even when that is more than length_ratio allows.
+    max_added_words: int | None = None
     # "write" agents: about how many words of new text to write.
     words: int | None = None
 
@@ -131,6 +134,10 @@ def parse_config(settings: dict, agents: dict, workflows: dict, base_dir: Path |
             or not all(isinstance(x, (int, float)) for x in agent.length_ratio)
         ):
             raise ConfigError(f"agent '{name}' length_ratio must be a list like [0.8, 1.3]")
+        if agent.max_added_words is not None and (
+            not isinstance(agent.max_added_words, int) or agent.max_added_words < 0
+        ):
+            raise ConfigError(f"agent '{name}' max_added_words must be a whole number")
         if agent.provider and agent.provider not in providers:
             raise ConfigError(f"agent '{name}' uses unknown provider '{agent.provider}'")
         agent_map[name] = agent
