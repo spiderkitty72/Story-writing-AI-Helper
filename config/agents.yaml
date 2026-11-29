@@ -18,6 +18,8 @@
 #   keep_paragraphs: true = the answer must keep the same number of paragraphs.
 #   max_added_words: lets short passages grow by up to this many words even when
 #                    that is more than length_ratio allows (useful for expand).
+#   keep_long_answers: true = an answer longer than allowed is still shown for
+#                    review (with a warning) instead of being thrown away.
 #   words:           "write" agents only: about how many words to write.
 #
 # Tips for small local models: keep tasks short and direct, say exactly what to
@@ -102,6 +104,7 @@ agents:
     chunk_tokens: 350
     length_ratio: [0.95, 3.5]
     max_added_words: 300
+    keep_long_answers: true
     system: |
       You are a skilled fiction co-writer. You enrich prose with sensory detail,
       emotion and pacing while staying faithful to the established characters,

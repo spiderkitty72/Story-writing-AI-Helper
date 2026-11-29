@@ -58,6 +58,9 @@ class Agent:
     # Edit agents that add text (expand): short passages may grow by up to this
     # many words even when that is more than length_ratio allows.
     max_added_words: int | None = None
+    # Keep an answer that is longer than allowed (with a warning in the review)
+    # instead of throwing it away. For agents meant to add text, like expand.
+    keep_long_answers: bool = False
     # "write" agents: about how many words of new text to write.
     words: int | None = None
 

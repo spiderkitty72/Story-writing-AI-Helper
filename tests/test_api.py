@@ -446,3 +446,18 @@ def test_expand_may_grow_a_short_passage_a_lot(client):
     review = client.get(f"/api/books/{book}/reviews/{job['result']['review_id']}").json()
     assert review["changes"] == 0
     assert any("continued the story" in e for c in review["chunks"] for e in c["errors"])
+
+
+def test_expand_keeps_a_very_long_answer_for_review(client):
+    PROVIDER_TYPES["expander"] = ExpanderProvider
+    main.state.config.providers = {"expander": {"type": "expander"}}
+    main.state.config.default_provider = "expander"
+    main.state.config.agents["expand"].max_added_words = 50  # the model blows past it
+    ExpanderProvider.prompts = []
+    book, ch = _chapter(client, SHORT)
+    job = wait(client, client.post(f"/api/books/{book}/run", json={"chapter": ch, "agent": "expand"}).json()["id"])
+    review = client.get(f"/api/books/{book}/reviews/{job['result']['review_id']}").json()
+    assert review["changes"] >= 1  # shown for review, not thrown away
+    assert len(ExpanderProvider.prompts) == 1  # no slow retry
+    errs = [e for c in review["chunks"] for e in c["errors"]]
+    assert errs and "continue the story" in errs[0] and "kept the original" not in errs[0]
